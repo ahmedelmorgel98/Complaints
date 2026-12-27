@@ -457,4 +457,47 @@ function submitForm() {
     setText('msg', 'من فضلك املأ رقم الوحدة، والقسم، واسم العميل، وتفاصيل الشكوى.');
     return;
   }
-  if (document.activeElement && document.act
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+
+  if (phone.length < 10 || phone.length > 15) {
+    setText('msg', 'اكتب رقم صاحب الشكوى صح.');
+    return;
+  }
+  const btn = document.getElementById('send');
+  btn.disabled = true;
+  btn.textContent = 'جاري الحفظ...';
+
+  const slowTimer = setTimeout(function () {
+    setText('msg', 'الشبكة بطيئة، استنى ولا تضغط تاني.');
+  }, 15000);
+
+  api('saveViolation', { id: user.id, token: user.token, unit: unit, phone: phone, party: party, company: company, desc: desc })
+    .then(function (res) {
+      clearTimeout(slowTimer);
+      setText('msg', '');
+      const text = 'الوحدة: ' + unit + '\n' +
+                   'الشكوى: ' + desc + '\n' +
+                   'بواسطة: ' + user.name + '\n' +
+                   'الرقم المرجعي: ' + res.ref;
+      saveLast(res.ref, unit, text);
+      document.getElementById('wa').href = 'https://wa.me/?text=' + encodeURIComponent(text);
+      document.getElementById('msgBox').value = text;
+      showScreen('done');
+    })
+    .catch(function (err) {
+      clearTimeout(slowTimer);
+      btn.disabled = false;
+      btn.textContent = 'حفظ الشكوى';
+      if (String(err.message).indexOf('انتهت الجلسة') !== -1) {
+        logout();
+        setText('idMsg', 'انتهت الجلسة، سجل دخول من جديد.');
+        return;
+      }
+      setText('msg', 'حصل خطأ: ' + err.message);
+    });
+}
+
+if (user && user.id && user.token) { showForm(); } else { showScreen('id'); }
+</script>
+</body>
+</html>

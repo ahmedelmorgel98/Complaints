@@ -1,361 +1,461 @@
-const SHEET_NAME = 'الشكاوي';
-const USERS_SHEET = 'المستخدمين';
-const MAX_FAILS = 5;
-const SUPERVISOR = 'مشرف';
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#2563eb">
+<title>تسجيل شكوى</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📣</text></svg>">
+<style>
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { font-family: Tahoma, Arial, sans-serif; background:#f3f4f6; padding:16px; }
+  .card { width:100%; max-width:480px; margin:auto; background:#fff; padding:20px; border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,.1); }
+  h2, h3 { margin-top:0; }
+  label { display:block; margin:14px 0 6px; font-weight:bold; }
+  input, textarea, select { width:100%; padding:12px; font-size:16px; border:1px solid #ccc; border-radius:8px; background:#fff; font-family:inherit; }
+  textarea { min-height:90px; }
+  button, .btn { touch-action:manipulation; -webkit-tap-highlight-color:transparent; min-height:52px; display:block; width:100%; text-align:center; padding:14px; margin-top:18px; font-size:17px; border:0; border-radius:8px; color:#fff; text-decoration:none; cursor:pointer; font-family:inherit; }
+  button:disabled { opacity:.6; }
+  #idBtn, #passBtn, #send, #vBtn { background:#2563eb; }
+  #wa { background:#25d366; }
+  #copyBtn { background:#0f766e; }
+  #again, #backBtn, #vBack { background:#6b7280; }
+  #msgBox { display:none; margin-top:12px; min-height:110px; }
+  .err { margin-top:12px; color:#b91c1c; }
+  .who { background:#eef2ff; padding:10px 12px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .who a { font-size:13px; color:#2563eb; cursor:pointer; margin-right:10px; }
+  .hint { font-size:13px; color:#6b7280; margin-top:6px; }
+  .res { margin-top:14px; padding:14px; border-radius:10px; line-height:1.8; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .res.ok { background:#dcfce7; }
+  .res.warn { background:#fef3c7; }
+  .res.bad { background:#fee2e2; }
+  #idBox, #passBox, #formBox, #done, #verifyBox, #confirmWrap, #missingBox { display:none; }
+  .err, .hint, .who, label { overflow-wrap:anywhere; }
+  .miss { margin-top:14px; padding:12px; border-radius:10px; border:1px solid #c7d2fe; background:#eef2ff; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .miss input { margin-top:8px; }
+  .miss button, #qBtn { background:#2563eb; margin-top:8px; }
+  #mBack { background:#6b7280; }
+  .last { display:block; margin-top:8px; padding:12px; border-radius:8px; background:#dcfce7; color:#14532d; text-decoration:none; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h2>📣 تسجيل شكوى</h2>
 
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index')
-    .setTitle('تسجيل شكوى')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1');
+  <!-- 1) المعرّف -->
+  <div id="idBox">
+    <label>المعرّف (كود الموظف) *</label>
+    <input id="loginId" type="text" autocomplete="off" placeholder="مثال: E101">
+    <button type="button" id="idBtn" onclick="nextStep()">التالي</button>
+    <div id="idMsg" class="err"></div>
+  </div>
+
+  <!-- 2) كلمة المرور -->
+  <div id="passBox">
+    <div id="passHint" class="hint"></div>
+    <label>كلمة المرور *</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <div id="confirmWrap">
+      <label>أعد كتابة كلمة المرور *</label>
+      <input id="pw2" type="password" autocomplete="new-password">
+    </div>
+    <button type="button" id="passBtn" onclick="submitPass()">دخول</button>
+    <button type="button" id="backBtn" onclick="backToId()">رجوع</button>
+    <div id="passMsg" class="err"></div>
+  </div>
+
+  <!-- 3) نموذج الشكوى -->
+  <div id="formBox">
+    <div class="who">
+      <span>👤 <b id="whoName"></b></span>
+      <span>
+        <a id="verifyLink" onclick="openVerify()" style="display:none">🔍 تحقق</a>
+        <a id="missLink" onclick="openMissing()" style="display:none">✏️ تعديل وحدة</a>
+        <a onclick="logout()">تسجيل الخروج</a>
+      </span>
+    </div>
+
+    <label>رقم الوحدة *</label>
+    <input id="unit" type="text" placeholder="مثال: A12 أو 12ب" autocomplete="off">
+    <label>القسم *</label>
+    <input id="party" type="text" autocomplete="off" placeholder="اكتب القسم">
+
+    <label>اسم العميل (المالك) *</label>
+    <input id="company" type="text" autocomplete="off" placeholder="اكتب اسم العميل">
+
+    <label>رقم صاحب الشكوى *</label>
+    <input id="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="01012345678">
+
+    <label>تفاصيل الشكوى *</label>
+    <textarea id="desc" placeholder="اكتب تفاصيل الشكوى"></textarea>
+
+    <button type="button" id="send" onclick="submitForm()">حفظ الشكوى</button>
+    <div id="msg" class="err"></div>
+    <div id="lastBox"></div>
+  </div>
+
+  <!-- 4) بعد الحفظ -->
+  <div id="done">
+    <p>✅ تم الحفظ بنجاح. ابعت الرسالة على الجروب، وبعدها ابعت صورة الشكوى (لو موجودة).</p>
+    <a id="wa" class="btn" target="_blank" rel="noopener">إرسال على الواتساب</a>
+    <button type="button" id="copyBtn" onclick="copyMsg()">نسخ الرسالة (لو الواتساب ما فتحش)</button>
+    <textarea id="msgBox" readonly></textarea>
+    <button type="button" id="again" onclick="resetForm()">تسجيل شكوى جديدة</button>
+  </div>
+
+  <div id="missingBox">
+    <h3>✏️ تعديل رقم الوحدة</h3>
+    <input id="q" type="text" placeholder="الرقم المرجعي أو رقم الوحدة (فاضي = آخر 20)" autocomplete="off">
+    <button type="button" id="qBtn" onclick="loadMissing()">بحث</button>
+    <div id="mMsg" class="hint"></div>
+    <div id="mList"></div>
+    <button type="button" id="mBack" onclick="showForm()">رجوع</button>
+  </div>
+
+  <!-- 5) التحقق من رسالة (للمشرف) -->
+  <div id="verifyBox">
+    <h3>🔍 التحقق من رسالة</h3>
+    <div class="hint">انسخ الرسالة من الجروب كاملة والصقها هنا.</div>
+    <textarea id="vtext" placeholder="الصق الرسالة هنا"></textarea>
+    <button type="button" id="vBtn" onclick="runVerify()">تحقق</button>
+    <button type="button" id="vBack" onclick="showForm()">رجوع</button>
+    <div id="vRes"></div>
+  </div>
+</div>
+
+<script>
+/* ضع هنا رابط تطبيق الويب (Apps Script) الذي ينتهي بـ /exec */
+const API_URL = 'https://script.google.com/macros/s/AKfycbyu8R0re20W6S8DcPQyqzT6FwKuLbSGDyNy8pgOUSPrDEYesOlLaqCfWsDQ_proLIRl/exec';
+
+let user = null;
+let pendingId = '';
+let mode = '';
+try { user = JSON.parse(localStorage.getItem('complUser') || 'null'); } catch (e) {}
+
+/* --- الاتصال بالسيرفر --- */
+function api(action, data) {
+  return fetch(API_URL, {
+    method: 'POST',
+    redirect: 'follow',
+    body: JSON.stringify({ action: action, data: data })
+  })
+  .catch(function () {
+    throw new Error('تعذر الاتصال بالسيرفر، تأكد من الإنترنت وحاول تاني.');
+  })
+  .then(function (r) { return r.json(); })
+  .then(function (j) {
+    if (!j.ok) throw new Error(j.error || 'حصل خطأ');
+    return j.data;
+  });
 }
 
-function authorize() {
-  SpreadsheetApp.getActiveSpreadsheet();
+function show(id, on) { document.getElementById(id).style.display = on ? 'block' : 'none'; }
+function setText(id, t) { document.getElementById(id).textContent = t; }
+
+function showScreen(name) {
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  show('idBox', name === 'id');
+  show('passBox', name === 'pass');
+  show('formBox', name === 'form');
+  show('done', name === 'done');
+  show('verifyBox', name === 'verify');
+  show('missingBox', name === 'missing');
+  window.scrollTo(0, 0);
 }
 
-/* ---------- أدوات مساعدة ---------- */
+/* --- آخر الرسائل (محفوظة على الموبايل ده) --- */
+let lastMem = []; // احتياطي لو المتصفح مانع التخزين
 
-function norm_(s) { return String(s || '').trim().toLowerCase(); }
-
-function toHex_(bytes) {
-  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
-}
-
-function sha_(text) {
-  return toHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
-}
-
-function getSecret_() {
-  const props = PropertiesService.getScriptProperties();
-  let s = props.getProperty('SECRET');
-  if (!s) {
-    s = Utilities.getUuid() + Utilities.getUuid();
-    props.setProperty('SECRET', s);
-  }
-  return s;
-}
-
-function passHash_(id, password) { return sha_(id + '|' + password + '|' + getSecret_()); }
-function makeToken_(id, hash) { return sha_(id + '|' + hash + '|' + getSecret_() + '|token'); }
-
-function sig_(serial, unit, desc, party, company, name) {
-  return sha_([serial, unit, desc, party, company, name].join('|') + '|' + getSecret_())
-    .slice(0, 4).toUpperCase();
-}
-
-function usersSheet_() {
-  return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(USERS_SHEET);
-}
-
-function getUsers_() {
-  const cache = CacheService.getScriptCache();
-  const cached = cache.get('users_v2');
-  if (cached) return JSON.parse(cached);
-
-  const sheet = usersSheet_();
-  const last = sheet.getLastRow();
-  const list = [];
-  if (last >= 2) {
-    const rows = sheet.getRange(2, 1, last - 1, 4).getValues();
-    for (let i = 0; i < rows.length; i++) {
-      list.push({
-        row: i + 2,
-        id: norm_(rows[i][0]),
-        name: String(rows[i][1]).trim(),
-        hash: String(rows[i][2] || '').trim(),
-        role: String(rows[i][3] || '').trim()
-      });
-    }
-  }
-  cache.put('users_v2', JSON.stringify(list), 120);
-  return list;
-}
-
-function findUser_(id) {
-  id = norm_(id);
-  if (!id) return null;
-  const list = getUsers_();
-  for (let i = 0; i < list.length; i++) {
-    if (list[i].id === id) return list[i];
-  }
-  return null;
-}
-
-function checkLock_(id) {
-  const n = Number(CacheService.getScriptCache().get('fail_' + id) || 0);
-  if (n >= MAX_FAILS) throw new Error('محاولات خاطئة كثيرة، حاول بعد 10 دقائق');
-}
-
-function addFail_(id) {
-  const cache = CacheService.getScriptCache();
-  const n = Number(cache.get('fail_' + id) || 0);
-  cache.put('fail_' + id, String(n + 1), 600);
-}
-
-function clearFails_(id) { CacheService.getScriptCache().remove('fail_' + id); }
-
-function verify_(id, token) {
-  const user = findUser_(id);
-  if (!user || !user.hash || !token || makeToken_(user.id, user.hash) !== token) {
-    throw new Error('انتهت الجلسة، سجل دخول من جديد');
-  }
-  return user;
-}
-
-/* ---------- الدخول ---------- */
-
-function checkId(id) {
-  const user = findUser_(id);
-  if (!user) throw new Error('المعرّف ده مش مسجل، كلم المشرف');
-  return { status: user.hash ? 'login' : 'setup' };
-}
-
-function setPassword(id, pw, pw2) {
-  pw = String(pw || '');
-  if (pw.length < 6) throw new Error('كلمة المرور لازم تكون 6 أحرف على الأقل');
-  if (pw !== String(pw2 || '')) throw new Error('كلمتا المرور غير متطابقتين');
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+function getLast() {
   try {
-    CacheService.getScriptCache().remove('users_v2');
-    const user = findUser_(id);
-    if (!user) throw new Error('المعرّف ده مش مسجل، كلم المشرف');
-    if (user.hash) throw new Error('كلمة المرور موجودة بالفعل، سجل دخول بيها');
-    const hash = passHash_(user.id, pw);
-    usersSheet_().getRange(user.row, 3).setValue(hash);
-    CacheService.getScriptCache().remove('users_v2');
-    return { id: user.id, name: user.name, role: user.role || '', token: makeToken_(user.id, hash) };
-  } finally {
-    lock.releaseLock();
-  }
+    const saved = JSON.parse(localStorage.getItem('complLast') || '[]');
+    if (saved.length) return saved;
+  } catch (e) {}
+  return lastMem;
 }
 
-function login(id, pw) {
-  const user = findUser_(id);
-  if (!user) throw new Error('المعرّف ده مش مسجل، كلم المشرف');
-  checkLock_(user.id);
-  if (!user.hash) throw new Error('لازم تختار كلمة مرور أول مرة');
-  if (passHash_(user.id, String(pw || '')) !== user.hash) {
-    addFail_(user.id);
-    throw new Error('كلمة المرور غير صحيحة');
-  }
-  clearFails_(user.id);
-  return { id: user.id, name: user.name, role: user.role || '', token: makeToken_(user.id, user.hash) };
+function saveLast(ref, unit, text) {
+  lastMem = [{ by: user.id, ref: ref, unit: unit, text: text }].concat(getLast()).slice(0, 5);
+  try { localStorage.setItem('complLast', JSON.stringify(lastMem)); } catch (e) {}
 }
 
-/* ---------- حفظ الشكوى (بدون صورة + رقم مرجعي) ---------- */
-
-function saveViolation(data) {
-  if (!data) throw new Error('بيانات ناقصة');
-  const user = verify_(data.id, data.token);
-  const unit = String(data.unit || '').trim();
-  if (!unit || !data.desc) throw new Error('بيانات ناقصة');
-  const phone = String(data.phone || '').replace(/\D/g, '');
-  if (phone.length < 10 || phone.length > 15) throw new Error('اكتب رقم صاحب الشكوى صح');
-
-  const company = String(data.company || '').trim(); // اسم العميل
-  if (!data.party || !company) throw new Error('بيانات ناقصة');
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const props = PropertiesService.getScriptProperties();
-    const n = Number(props.getProperty('SERIAL') || 0) + 1;
-    props.setProperty('SERIAL', String(n));
-
-    const serial = 'C' + String(n).padStart(4, '0');
-    const ref = serial + '-' + sig_(serial, unit, String(data.desc), String(data.party || ''), company, user.name);
-
-    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-    // A: التاريخ | B: رقم الوحدة | C: القسم | D: الشكوى | E-H: فاضيين
-    // I: اسم العميل | J: اسم الموظف | K: الرقم المرجعي
-    sheet.appendRow([
-      new Date(), unit, data.party, data.desc,
-      '', '', '', '',
-      company, user.name, ref,
-      '', '', "'" + phone // L: الوحدة الأصلية | M: المشرف اللي عدّل | N: رقم صاحب الشكوى
-    ]);
-
-    return { ok: true, ref: ref };
-  } finally {
-    lock.releaseLock();
-  }
+function showLast() {
+  const box = document.getElementById('lastBox');
+  box.textContent = '';
+  const mine = getLast().filter(function (m) { return m.by === user.id; });
+  if (!mine.length) return;
+  const title = document.createElement('label');
+  title.textContent = '📤 ابعت تاني (آخر الشكاوي)';
+  box.appendChild(title);
+  mine.forEach(function (m) {
+    const a = document.createElement('a');
+    a.className = 'last';
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.href = 'https://wa.me/?text=' + encodeURIComponent(m.text);
+    a.textContent = m.ref + ' - وحدة ' + m.unit;
+    box.appendChild(a);
+  });
 }
 
-/* ---------- التحقق من رسالة (للمشرف فقط) ---------- */
-
-function n_(s) {
-  return String(s === null || s === undefined ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+function showForm() {
+  showLast();
+  setText('whoName', user.name);
+  document.getElementById('verifyLink').style.display = (user.role === 'مشرف') ? 'inline' : 'none';
+  document.getElementById('missLink').style.display = (user.role === 'مشرف') ? 'inline' : 'none';
+  showScreen('form');
 }
 
-function parseMsg_(text) {
-  const t = String(text || '').replace(/\r/g, '');
-  const unitM = t.match(/الوحدة\s*:\s*(.*)/);
-  const partyM = t.match(/القسم\s*:\s*(.*)/);
-  const bodyM = t.match(/الشكوى\s*:\s*([\s\S]*)\n\s*بواسطة\s*:\s*(.*)\n\s*الرقم المرجعي/);
-
-  const clientM = t.match(/العميل\s*:\s*(.*)/);
-  const party = partyM ? partyM[1].trim() : null;
-  const company = clientM ? clientM[1].trim() : '';
-
-  return {
-    unit: unitM ? unitM[1].trim() : null,
-    party: party,
-    company: company,
-    desc: bodyM ? bodyM[1].trim() : null,
-    name: bodyM ? bodyM[2].trim() : null
-  };
+/* --- تعديل رقم الوحدة (للمشرف) --- */
+function openMissing() {
+  showScreen('missing');
+  loadMissing();
 }
 
-function verifyMessage(data) {
-  if (!data) throw new Error('بيانات ناقصة');
-  const user = verify_(data.id, data.token);
-  if (user.role !== SUPERVISOR) throw new Error('هذه الخاصية للمشرف فقط');
-
-  const text = String(data.text || '');
-  if (!text.trim()) throw new Error('الصق نص الرسالة أولًا');
-
-  const rm = text.match(/C\d{4,}-[0-9A-Fa-f]{4}/);
-  if (!rm) {
-    return { status: 'noref', title: 'غير موثقة ❌',
-      lines: ['الرسالة لا تحتوي على رقم مرجعي صحيح، فهي لم تُرسل من اللينك.'] };
-  }
-  const ref = rm[0].toUpperCase();
-
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-  const last = sheet.getLastRow();
-  let row = null;
-  if (last >= 2) {
-    const rows = sheet.getRange(2, 1, last - 1, 13).getValues();
-    for (let i = 0; i < rows.length; i++) {
-      if (String(rows[i][10]).trim().toUpperCase() === ref) { row = rows[i]; break; }
-    }
-  }
-  if (!row) {
-    return { status: 'notfound', title: 'غير موجودة ❌',
-      lines: ['الرقم المرجعي ' + ref + ' غير مسجل في الشيت.'] };
-  }
-
-  const p = parseMsg_(text);
-  const diffs = [];
-  const cmp = function (label, fromMsg, fromSheet) {
-    if (fromMsg === null) { diffs.push(label + ': غير موجود في الرسالة'); return; }
-    if (n_(fromMsg) !== n_(fromSheet)) {
-      diffs.push(label + ': في الرسالة "' + fromMsg + '" وفي الشيت "' + fromSheet + '"');
-    }
-  };
-  // لو المشرف عدّل الوحدة، الرسالة والتوقيع بيتقارنوا بالوحدة الأصلية
-  const origUnit = String(row[11]) !== '' ? row[11] : row[1];
-  cmp('رقم الوحدة', p.unit, origUnit);
-  cmp('القسم', p.party, row[2]);
-  cmp('الشكوى', p.desc, row[3]);
-  cmp('اسم الموظف', p.name, row[9]);
-  const sheetCompany = String(row[8] || '').trim();
-  if (n_(p.company) !== n_(sheetCompany)) {
-    diffs.push('اسم العميل: في الرسالة "' + p.company + '" وفي الشيت "' + sheetCompany + '"');
-  }
-
-  const parts = ref.split('-');
-  const actual = sig_(parts[0], String(origUnit), String(row[3]), String(row[2]), sheetCompany, String(row[9]));
-  const sheetEdited = actual !== parts[1];
-
-  let when = row[0];
-  if (when instanceof Date) when = Utilities.formatDate(when, 'Africa/Cairo', 'yyyy-MM-dd HH:mm');
-
-  if (diffs.length) {
-    const lines = ['الرسالة تختلف عن المسجل في الشيت:'].concat(diffs);
-    if (sheetEdited) lines.push('وكمان بيانات الصف في الشيت اتعدّلت بعد التسجيل.');
-    return { status: 'edited', title: 'معدّلة ⚠️', lines: lines };
-  }
-  if (sheetEdited) {
-    return { status: 'sheet', title: 'مطابقة للشيت، لكن الشيت اتعدّل ⚠️',
-      lines: ['الرسالة مطابقة لما في الشيت حاليًا، لكن بيانات الصف اتعدّلت يدويًا بعد التسجيل.',
-              'الرقم: ' + ref] };
-  }
-  return { status: 'ok', title: 'مطابقة ✅',
-    lines: ['الرسالة مطابقة تمامًا للمسجل في الشيت.',
-            'الرقم: ' + ref,
-            'سُجلت في: ' + when,
-            'بواسطة: ' + row[9]] };
-}
-
-/* ---------- تعديل رقم الوحدة (للمشرف فقط) ---------- */
-
-function supervisor_(data) {
-  if (!data) throw new Error('بيانات ناقصة');
-  const user = verify_(data.id, data.token);
-  if (user.role !== SUPERVISOR) throw new Error('هذه الخاصية للمشرف فقط');
-  return user;
-}
-
-function complaintRows_() {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-  const last = sheet.getLastRow();
-  return { sheet: sheet, rows: last >= 2 ? sheet.getRange(2, 1, last - 1, 14).getValues() : [] };
-}
-
-function listRecent(data) {
-  supervisor_(data);
-  const q = String(data.q || '').trim().toLowerCase();
-  return complaintRows_().rows
-    .filter(function (r) {
-      if (!String(r[10])) return false;
-      return !q || String(r[10]).toLowerCase().indexOf(q) !== -1 || String(r[1]).toLowerCase() === q ||
-        String(r[13]).replace(/\D/g, '').indexOf(q) !== -1;
+function loadMissing() {
+  const list = document.getElementById('mList');
+  list.textContent = '';
+  setText('mMsg', 'جاري التحميل...');
+  api('listRecent', { id: user.id, token: user.token, q: document.getElementById('q').value.trim() })
+    .then(function (items) {
+      list.textContent = '';
+      setText('mMsg', items.length ? '' : 'مفيش نتايج.');
+      items.forEach(addCard);
     })
-    .slice(-20).reverse()
-    .map(function (r) {
-      return { ref: String(r[10]), unit: String(r[1]), dept: String(r[2]), desc: String(r[3]), client: String(r[8]),
-               phone: String(r[13]).replace(/\D/g, '') };
+    .catch(function (err) { setText('mMsg', err.message); });
+}
+
+function addCard(it) {
+  const card = document.createElement('div');
+  card.className = 'miss';
+  const info = document.createElement('div');
+  info.textContent = it.ref + '\nالوحدة: ' + it.unit + '\nالشكوى: ' + it.desc;
+  const input = document.createElement('input');
+  input.placeholder = 'رقم الوحدة الجديد';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = 'تعديل الوحدة';
+  btn.onclick = function () {
+    const unit = input.value.trim();
+    if (!unit) { setText('mMsg', 'اكتب رقم الوحدة.'); return; }
+    btn.disabled = true;
+    api('editUnit', { id: user.id, token: user.token, ref: it.ref, unit: unit })
+      .then(loadMissing)
+      .catch(function (err) { btn.disabled = false; setText('mMsg', err.message); });
+  };
+  card.append(info, input, btn);
+  document.getElementById('mList').appendChild(card);
+}
+
+/* --- الخطوة 1: المعرّف --- */
+function nextStep() {
+  const id = document.getElementById('loginId').value.trim();
+  setText('idMsg', '');
+  if (!id) { setText('idMsg', 'اكتب المعرّف.'); return; }
+
+  const btn = document.getElementById('idBtn');
+  btn.disabled = true;
+  btn.textContent = 'جاري التحقق...';
+  api('checkId', { id: id })
+    .then(function (res) {
+      btn.disabled = false;
+      btn.textContent = 'التالي';
+      pendingId = id;
+      mode = res.status;
+      document.getElementById('pw').value = '';
+      document.getElementById('pw2').value = '';
+      setText('passMsg', '');
+      if (mode === 'setup') {
+        setText('passHint', 'أول مرة؟ اختر كلمة مرور خاصة بيك (6 أحرف على الأقل) واحفظها.');
+        show('confirmWrap', true);
+        setText('passBtn', 'حفظ كلمة المرور والدخول');
+      } else {
+        setText('passHint', '');
+        show('confirmWrap', false);
+        setText('passBtn', 'دخول');
+      }
+      showScreen('pass');
+    })
+    .catch(function (err) {
+      btn.disabled = false;
+      btn.textContent = 'التالي';
+      setText('idMsg', err.message);
     });
 }
 
-function editUnit(data) {
-  const user = supervisor_(data);
-  const unit = String(data.unit || '').trim();
-  if (!unit) throw new Error('اكتب رقم الوحدة');
+function backToId() { showScreen('id'); }
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const found = complaintRows_();
-    for (let i = 0; i < found.rows.length; i++) {
-      const r = found.rows[i];
-      if (String(r[10]) === String(data.ref)) {
-        if (String(r[11]) === '') found.sheet.getRange(i + 2, 12).setValue(r[1]);
-        found.sheet.getRange(i + 2, 2).setValue(unit);
-        found.sheet.getRange(i + 2, 13).setValue(user.name);
-        return { ok: true };
+/* --- الخطوة 2: كلمة المرور --- */
+function submitPass() {
+  const pw = document.getElementById('pw').value;
+  const pw2 = document.getElementById('pw2').value;
+  setText('passMsg', '');
+  if (!pw) { setText('passMsg', 'اكتب كلمة المرور.'); return; }
+
+  const btn = document.getElementById('passBtn');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'جاري التحقق...';
+
+  const call = (mode === 'setup')
+    ? api('setPassword', { id: pendingId, pw: pw, pw2: pw2 })
+    : api('login', { id: pendingId, pw: pw });
+
+  call
+    .then(function (res) {
+      user = { id: res.id, name: res.name, role: res.role || '', token: res.token };
+      try { localStorage.setItem('complUser', JSON.stringify(user)); } catch (e) {}
+      btn.disabled = false;
+      btn.textContent = label;
+      showForm();
+    })
+    .catch(function (err) {
+      btn.disabled = false;
+      btn.textContent = label;
+      setText('passMsg', err.message);
+    });
+}
+
+function logout() {
+  try { localStorage.removeItem('complUser'); } catch (e) {}
+  user = null;
+  document.getElementById('loginId').value = '';
+  showScreen('id');
+}
+
+/* --- نسخ الرسالة --- */
+function copyMsg() {
+  const box = document.getElementById('msgBox');
+  const btn = document.getElementById('copyBtn');
+  box.style.display = 'block';
+  box.focus();
+  box.select();
+  box.setSelectionRange(0, 99999);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  btn.textContent = ok ? 'تم النسخ ✅ الصقها في الجروب' : 'انسخ النص من الخانة بالضغط المطوّل';
+}
+
+/* --- تفريغ النموذج لشكوى جديدة --- */
+function resetForm() {
+  document.getElementById('unit').value = '';
+  document.getElementById('party').value = '';
+  document.getElementById('company').value = '';
+  document.getElementById('phone').value = '';
+  document.getElementById('desc').value = '';
+  const btn = document.getElementById('send');
+  btn.disabled = false;
+  btn.textContent = 'حفظ الشكوى';
+  setText('msg', '');
+  document.getElementById('msgBox').style.display = 'none';
+  document.getElementById('copyBtn').textContent = 'نسخ الرسالة (لو الواتساب ما فتحش)';
+  showForm();
+}
+
+/* --- التحقق من رسالة (للمشرف) --- */
+function openVerify() {
+  const res = document.getElementById('vRes');
+  res.className = '';
+  res.textContent = '';
+  showScreen('verify');
+}
+
+function runVerify() {
+  const text = document.getElementById('vtext').value;
+  const res = document.getElementById('vRes');
+  res.className = '';
+  res.textContent = '';
+  if (!text.trim()) {
+    res.className = 'res bad';
+    res.textContent = 'الصق نص الرسالة أولًا.';
+    return;
+  }
+
+  const btn = document.getElementById('vBtn');
+  btn.disabled = true;
+  btn.textContent = 'جاري التحقق...';
+
+  api('verifyMessage', { id: user.id, token: user.token, text: text })
+    .then(function (r) {
+      btn.disabled = false;
+      btn.textContent = 'تحقق';
+      res.className = 'res ' + (r.status === 'ok' ? 'ok' : (r.status === 'sheet' ? 'warn' : 'bad'));
+      res.textContent = r.title + '\n' + r.lines.join('\n');
+    })
+    .catch(function (err) {
+      btn.disabled = false;
+      btn.textContent = 'تحقق';
+      if (String(err.message).indexOf('انتهت الجلسة') !== -1) {
+        logout();
+        setText('idMsg', 'انتهت الجلسة، سجل دخول من جديد.');
+        return;
       }
-    }
-    throw new Error('الشكوى مش موجودة');
-  } finally {
-    lock.releaseLock();
-  }
+      res.className = 'res bad';
+      res.textContent = err.message;
+    });
 }
 
-/* ---------- واجهة API للصفحة الخارجية ---------- */
+/* --- حفظ الشكوى --- */
+function submitForm() {
+  const unit = document.getElementById('unit').value.trim();
+  const phone = document.getElementById('phone').value
+    .replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 1632; })
+    .replace(/\D/g, '');
+  const party = document.getElementById('party').value.trim();
+  const desc = document.getElementById('desc').value.trim();
+  const company = document.getElementById('company').value.trim();
+  setText('msg', '');
 
-function doPost(e) {
-  let out;
-  try {
-    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    const a = req.action;
-    const d = req.data || {};
-    let result;
-    if (a === 'checkId') result = checkId(d.id);
-    else if (a === 'login') result = login(d.id, d.pw);
-    else if (a === 'setPassword') result = setPassword(d.id, d.pw, d.pw2);
-    else if (a === 'saveViolation') result = saveViolation(d);
-    else if (a === 'verifyMessage') result = verifyMessage(d);
-    else if (a === 'listRecent') result = listRecent(d);
-    else if (a === 'editUnit') result = editUnit(d);
-    else throw new Error('طلب غير معروف');
-    out = { ok: true, data: result };
-  } catch (err) {
-    out = { ok: false, error: String(err && err.message ? err.message : err) };
+  if (!unit || !party || !desc || !company) {
+    setText('msg', 'من فضلك املأ رقم الوحدة، والقسم، واسم العميل، وتفاصيل الشكوى.');
+    return;
   }
-  return ContentService.createTextOutput(JSON.stringify(out))
-    .setMimeType(ContentService.MimeType.JSON);
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+
+  if (phone.length < 10 || phone.length > 15) {
+    setText('msg', 'اكتب رقم صاحب الشكوى صح.');
+    return;
+  }
+  const btn = document.getElementById('send');
+  btn.disabled = true;
+  btn.textContent = 'جاري الحفظ...';
+
+  const slowTimer = setTimeout(function () {
+    setText('msg', 'الشبكة بطيئة، استنى ولا تضغط تاني.');
+  }, 15000);
+
+  api('saveViolation', { id: user.id, token: user.token, unit: unit, phone: phone, party: party, company: company, desc: desc })
+    .then(function (res) {
+      clearTimeout(slowTimer);
+      setText('msg', '');
+      const text = '📣 شكوى جديدة\n' +
+                   'الوحدة: ' + unit + '\n' +
+                   'القسم: ' + party + '\n' +
+                   'العميل: ' + company + '\n' +
+                   'الشكوى: ' + desc + '\n' +
+                   'بواسطة: ' + user.name + '\n' +
+                   'الرقم المرجعي: ' + res.ref;
+      saveLast(res.ref, unit, text);
+      document.getElementById('wa').href = 'https://wa.me/?text=' + encodeURIComponent(text);
+      document.getElementById('msgBox').value = text;
+      showScreen('done');
+    })
+    .catch(function (err) {
+      clearTimeout(slowTimer);
+      btn.disabled = false;
+      btn.textContent = 'حفظ الشكوى';
+      if (String(err.message).indexOf('انتهت الجلسة') !== -1) {
+        logout();
+        setText('idMsg', 'انتهت الجلسة، سجل دخول من جديد.');
+        return;
+      }
+      setText('msg', 'حصل خطأ: ' + err.message);
+    });
 }
+
+if (user && user.id && user.token) { showForm(); } else { showScreen('id'); }
+</script>
+</body>
+</html>

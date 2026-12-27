@@ -208,6 +208,30 @@ function showLast() {
   });
 }
 
+/* تحديث رقم الوحدة لو المشرف عدّله */
+function refreshLast() {
+  const mine = getLast().filter(function (m) { return m.by === user.id; });
+  if (!mine.length) return;
+  api('currentUnits', { id: user.id, token: user.token, refs: mine.map(function (m) { return m.ref; }) })
+    .then(function (units) {
+      if (!user) return;
+      lastMem = getLast().map(function (m) {
+        const unit = units[m.ref];
+        if (!unit || unit === m.unit) return m;
+        return { by: m.by, ref: m.ref, unit: unit,
+                 text: m.text.replace(/^الوحدة: .*$/m, function () { return 'الوحدة: ' + unit; }) };
+      });
+      try { localStorage.setItem('complLast', JSON.stringify(lastMem)); } catch (e) {}
+      showLast();
+  refreshLast();
+    })
+    .catch(function () {});
+}
+
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden && user && document.getElementById('formBox').style.display === 'block') refreshLast();
+});
+
 function showForm() {
   showLast();
   setText('whoName', user.name);
@@ -250,10 +274,23 @@ function addCard(it) {
     if (!unit) { setText('mMsg', 'اكتب رقم الوحدة.'); return; }
     btn.disabled = true;
     api('editUnit', { id: user.id, token: user.token, ref: it.ref, unit: unit })
-      .then(loadMissing)
+      .then(function () {
+        document.getElementById('q').value = it.ref;
+        loadMissing();
+      })
       .catch(function (err) { btn.disabled = false; setText('mMsg', err.message); });
   };
   card.append(info, input, btn);
+  if (it.wrongUnit) {
+    const send = document.createElement('a');
+    send.className = 'last';
+    send.target = '_blank';
+    send.rel = 'noopener';
+    send.textContent = '📤 إرسال بالوحدة الجديدة (' + it.unit + ')';
+    send.href = 'https://wa.me/?text=' + encodeURIComponent(
+      'الوحدة: ' + it.unit + '\nالشكوى: ' + it.desc + '\nبواسطة: ' + it.name + '\nالرقم المرجعي: ' + it.ref);
+    card.appendChild(send);
+  }
   document.getElementById('mList').appendChild(card);
 }
 
@@ -420,47 +457,4 @@ function submitForm() {
     setText('msg', 'من فضلك املأ رقم الوحدة، والقسم، واسم العميل، وتفاصيل الشكوى.');
     return;
   }
-  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-
-  if (phone.length < 10 || phone.length > 15) {
-    setText('msg', 'اكتب رقم صاحب الشكوى صح.');
-    return;
-  }
-  const btn = document.getElementById('send');
-  btn.disabled = true;
-  btn.textContent = 'جاري الحفظ...';
-
-  const slowTimer = setTimeout(function () {
-    setText('msg', 'الشبكة بطيئة، استنى ولا تضغط تاني.');
-  }, 15000);
-
-  api('saveViolation', { id: user.id, token: user.token, unit: unit, phone: phone, party: party, company: company, desc: desc })
-    .then(function (res) {
-      clearTimeout(slowTimer);
-      setText('msg', '');
-      const text = 'الوحدة: ' + unit + '\n' +
-                   'الشكوى: ' + desc + '\n' +
-                   'بواسطة: ' + user.name + '\n' +
-                   'الرقم المرجعي: ' + res.ref;
-      saveLast(res.ref, unit, text);
-      document.getElementById('wa').href = 'https://wa.me/?text=' + encodeURIComponent(text);
-      document.getElementById('msgBox').value = text;
-      showScreen('done');
-    })
-    .catch(function (err) {
-      clearTimeout(slowTimer);
-      btn.disabled = false;
-      btn.textContent = 'حفظ الشكوى';
-      if (String(err.message).indexOf('انتهت الجلسة') !== -1) {
-        logout();
-        setText('idMsg', 'انتهت الجلسة، سجل دخول من جديد.');
-        return;
-      }
-      setText('msg', 'حصل خطأ: ' + err.message);
-    });
-}
-
-if (user && user.id && user.token) { showForm(); } else { showScreen('id'); }
-</script>
-</body>
-</html>
+  if (document.activeElement && document.act

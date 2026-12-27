@@ -80,7 +80,15 @@
     <label>رقم الوحدة *</label>
     <input id="unit" type="text" placeholder="مثال: A12 أو 12ب" autocomplete="off">
     <label>القسم *</label>
-    <input id="party" type="text" autocomplete="off" placeholder="اكتب القسم">
+    <select id="party">
+      <option value="">اختر القسم...</option>
+      <option>صيانة</option>
+      <option>نظافة</option>
+      <option>أمن</option>
+      <option>زراعة</option>
+      <option>مكافحة</option>
+      <option>إنشاءات</option>
+    </select>
 
     <label>اسم العميل (المالك) *</label>
     <input id="company" type="text" autocomplete="off" placeholder="اكتب اسم العميل">
@@ -430,10 +438,7 @@ function submitForm() {
     .then(function (res) {
       clearTimeout(slowTimer);
       setText('msg', '');
-      const text = '📣 شكوى جديدة\n' +
-                   'الوحدة: ' + unit + '\n' +
-                   'القسم: ' + party + '\n' +
-                   'العميل: ' + company + '\n' +
+      const text = 'الوحدة: ' + unit + '\n' +
                    'الشكوى: ' + desc + '\n' +
                    'بواسطة: ' + user.name + '\n' +
                    'الرقم المرجعي: ' + res.ref;

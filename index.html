@@ -1,0 +1,361 @@
+const SHEET_NAME = 'الشكاوي';
+const USERS_SHEET = 'المستخدمين';
+const MAX_FAILS = 5;
+const SUPERVISOR = 'مشرف';
+
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle('تسجيل شكوى')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1');
+}
+
+function authorize() {
+  SpreadsheetApp.getActiveSpreadsheet();
+}
+
+/* ---------- أدوات مساعدة ---------- */
+
+function norm_(s) { return String(s || '').trim().toLowerCase(); }
+
+function toHex_(bytes) {
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+function sha_(text) {
+  return toHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
+}
+
+function getSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let s = props.getProperty('SECRET');
+  if (!s) {
+    s = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('SECRET', s);
+  }
+  return s;
+}
+
+function passHash_(id, password) { return sha_(id + '|' + password + '|' + getSecret_()); }
+function makeToken_(id, hash) { return sha_(id + '|' + hash + '|' + getSecret_() + '|token'); }
+
+function sig_(serial, unit, desc, party, company, name) {
+  return sha_([serial, unit, desc, party, company, name].join('|') + '|' + getSecret_())
+    .slice(0, 4).toUpperCase();
+}
+
+function usersSheet_() {
+  return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(USERS_SHEET);
+}
+
+function getUsers_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('users_v2');
+  if (cached) return JSON.parse(cached);
+
+  const sheet = usersSheet_();
+  const last = sheet.getLastRow();
+  const list = [];
+  if (last >= 2) {
+    const rows = sheet.getRange(2, 1, last - 1, 4).getValues();
+    for (let i = 0; i < rows.length; i++) {
+      list.push({
+        row: i + 2,
+        id: norm_(rows[i][0]),
+        name: String(rows[i][1]).trim(),
+        hash: String(rows[i][2] || '').trim(),
+        role: String(rows[i][3] || '').trim()
+      });
+    }
+  }
+  cache.put('users_v2', JSON.stringify(list), 120);
+  return list;
+}
+
+function findUser_(id) {
+  id = norm_(id);
+  if (!id) return null;
+  const list = getUsers_();
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].id === id) return list[i];
+  }
+  return null;
+}
+
+function checkLock_(id) {
+  const n = Number(CacheService.getScriptCache().get('fail_' + id) || 0);
+  if (n >= MAX_FAILS) throw new Error('محاولات خاطئة كثيرة، حاول بعد 10 دقائق');
+}
+
+function addFail_(id) {
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get('fail_' + id) || 0);
+  cache.put('fail_' + id, String(n + 1), 600);
+}
+
+function clearFails_(id) { CacheService.getScriptCache().remove('fail_' + id); }
+
+function verify_(id, token) {
+  const user = findUser_(id);
+  if (!user || !user.hash || !token || makeToken_(user.id, user.hash) !== token) {
+    throw new Error('انتهت الجلسة، سجل دخول من جديد');
+  }
+  return user;
+}
+
+/* ---------- الدخول ---------- */
+
+function checkId(id) {
+  const user = findUser_(id);
+  if (!user) throw new Error('المعرّف ده مش مسجل، كلم المشرف');
+  return { status: user.hash ? 'login' : 'setup' };
+}
+
+function setPassword(id, pw, pw2) {
+  pw = String(pw || '');
+  if (pw.length < 6) throw new Error('كلمة المرور لازم تكون 6 أحرف على الأقل');
+  if (pw !== String(pw2 || '')) throw new Error('كلمتا المرور غير متطابقتين');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    CacheService.getScriptCache().remove('users_v2');
+    const user = findUser_(id);
+    if (!user) throw new Error('المعرّف ده مش مسجل، كلم المشرف');
+    if (user.hash) throw new Error('كلمة المرور موجودة بالفعل، سجل دخول بيها');
+    const hash = passHash_(user.id, pw);
+    usersSheet_().getRange(user.row, 3).setValue(hash);
+    CacheService.getScriptCache().remove('users_v2');
+    return { id: user.id, name: user.name, role: user.role || '', token: makeToken_(user.id, hash) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function login(id, pw) {
+  const user = findUser_(id);
+  if (!user) throw new Error('المعرّف ده مش مسجل، كلم المشرف');
+  checkLock_(user.id);
+  if (!user.hash) throw new Error('لازم تختار كلمة مرور أول مرة');
+  if (passHash_(user.id, String(pw || '')) !== user.hash) {
+    addFail_(user.id);
+    throw new Error('كلمة المرور غير صحيحة');
+  }
+  clearFails_(user.id);
+  return { id: user.id, name: user.name, role: user.role || '', token: makeToken_(user.id, user.hash) };
+}
+
+/* ---------- حفظ الشكوى (بدون صورة + رقم مرجعي) ---------- */
+
+function saveViolation(data) {
+  if (!data) throw new Error('بيانات ناقصة');
+  const user = verify_(data.id, data.token);
+  const unit = String(data.unit || '').trim();
+  if (!unit || !data.desc) throw new Error('بيانات ناقصة');
+  const phone = String(data.phone || '').replace(/\D/g, '');
+  if (phone.length < 10 || phone.length > 15) throw new Error('اكتب رقم صاحب الشكوى صح');
+
+  const company = String(data.company || '').trim(); // اسم العميل
+  if (!data.party || !company) throw new Error('بيانات ناقصة');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const n = Number(props.getProperty('SERIAL') || 0) + 1;
+    props.setProperty('SERIAL', String(n));
+
+    const serial = 'C' + String(n).padStart(4, '0');
+    const ref = serial + '-' + sig_(serial, unit, String(data.desc), String(data.party || ''), company, user.name);
+
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+    // A: التاريخ | B: رقم الوحدة | C: القسم | D: الشكوى | E-H: فاضيين
+    // I: اسم العميل | J: اسم الموظف | K: الرقم المرجعي
+    sheet.appendRow([
+      new Date(), unit, data.party, data.desc,
+      '', '', '', '',
+      company, user.name, ref,
+      '', '', "'" + phone // L: الوحدة الأصلية | M: المشرف اللي عدّل | N: رقم صاحب الشكوى
+    ]);
+
+    return { ok: true, ref: ref };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- التحقق من رسالة (للمشرف فقط) ---------- */
+
+function n_(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function parseMsg_(text) {
+  const t = String(text || '').replace(/\r/g, '');
+  const unitM = t.match(/الوحدة\s*:\s*(.*)/);
+  const partyM = t.match(/القسم\s*:\s*(.*)/);
+  const bodyM = t.match(/الشكوى\s*:\s*([\s\S]*)\n\s*بواسطة\s*:\s*(.*)\n\s*الرقم المرجعي/);
+
+  const clientM = t.match(/العميل\s*:\s*(.*)/);
+  const party = partyM ? partyM[1].trim() : null;
+  const company = clientM ? clientM[1].trim() : '';
+
+  return {
+    unit: unitM ? unitM[1].trim() : null,
+    party: party,
+    company: company,
+    desc: bodyM ? bodyM[1].trim() : null,
+    name: bodyM ? bodyM[2].trim() : null
+  };
+}
+
+function verifyMessage(data) {
+  if (!data) throw new Error('بيانات ناقصة');
+  const user = verify_(data.id, data.token);
+  if (user.role !== SUPERVISOR) throw new Error('هذه الخاصية للمشرف فقط');
+
+  const text = String(data.text || '');
+  if (!text.trim()) throw new Error('الصق نص الرسالة أولًا');
+
+  const rm = text.match(/C\d{4,}-[0-9A-Fa-f]{4}/);
+  if (!rm) {
+    return { status: 'noref', title: 'غير موثقة ❌',
+      lines: ['الرسالة لا تحتوي على رقم مرجعي صحيح، فهي لم تُرسل من اللينك.'] };
+  }
+  const ref = rm[0].toUpperCase();
+
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  const last = sheet.getLastRow();
+  let row = null;
+  if (last >= 2) {
+    const rows = sheet.getRange(2, 1, last - 1, 13).getValues();
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][10]).trim().toUpperCase() === ref) { row = rows[i]; break; }
+    }
+  }
+  if (!row) {
+    return { status: 'notfound', title: 'غير موجودة ❌',
+      lines: ['الرقم المرجعي ' + ref + ' غير مسجل في الشيت.'] };
+  }
+
+  const p = parseMsg_(text);
+  const diffs = [];
+  const cmp = function (label, fromMsg, fromSheet) {
+    if (fromMsg === null) { diffs.push(label + ': غير موجود في الرسالة'); return; }
+    if (n_(fromMsg) !== n_(fromSheet)) {
+      diffs.push(label + ': في الرسالة "' + fromMsg + '" وفي الشيت "' + fromSheet + '"');
+    }
+  };
+  // لو المشرف عدّل الوحدة، الرسالة والتوقيع بيتقارنوا بالوحدة الأصلية
+  const origUnit = String(row[11]) !== '' ? row[11] : row[1];
+  cmp('رقم الوحدة', p.unit, origUnit);
+  cmp('القسم', p.party, row[2]);
+  cmp('الشكوى', p.desc, row[3]);
+  cmp('اسم الموظف', p.name, row[9]);
+  const sheetCompany = String(row[8] || '').trim();
+  if (n_(p.company) !== n_(sheetCompany)) {
+    diffs.push('اسم العميل: في الرسالة "' + p.company + '" وفي الشيت "' + sheetCompany + '"');
+  }
+
+  const parts = ref.split('-');
+  const actual = sig_(parts[0], String(origUnit), String(row[3]), String(row[2]), sheetCompany, String(row[9]));
+  const sheetEdited = actual !== parts[1];
+
+  let when = row[0];
+  if (when instanceof Date) when = Utilities.formatDate(when, 'Africa/Cairo', 'yyyy-MM-dd HH:mm');
+
+  if (diffs.length) {
+    const lines = ['الرسالة تختلف عن المسجل في الشيت:'].concat(diffs);
+    if (sheetEdited) lines.push('وكمان بيانات الصف في الشيت اتعدّلت بعد التسجيل.');
+    return { status: 'edited', title: 'معدّلة ⚠️', lines: lines };
+  }
+  if (sheetEdited) {
+    return { status: 'sheet', title: 'مطابقة للشيت، لكن الشيت اتعدّل ⚠️',
+      lines: ['الرسالة مطابقة لما في الشيت حاليًا، لكن بيانات الصف اتعدّلت يدويًا بعد التسجيل.',
+              'الرقم: ' + ref] };
+  }
+  return { status: 'ok', title: 'مطابقة ✅',
+    lines: ['الرسالة مطابقة تمامًا للمسجل في الشيت.',
+            'الرقم: ' + ref,
+            'سُجلت في: ' + when,
+            'بواسطة: ' + row[9]] };
+}
+
+/* ---------- تعديل رقم الوحدة (للمشرف فقط) ---------- */
+
+function supervisor_(data) {
+  if (!data) throw new Error('بيانات ناقصة');
+  const user = verify_(data.id, data.token);
+  if (user.role !== SUPERVISOR) throw new Error('هذه الخاصية للمشرف فقط');
+  return user;
+}
+
+function complaintRows_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  const last = sheet.getLastRow();
+  return { sheet: sheet, rows: last >= 2 ? sheet.getRange(2, 1, last - 1, 14).getValues() : [] };
+}
+
+function listRecent(data) {
+  supervisor_(data);
+  const q = String(data.q || '').trim().toLowerCase();
+  return complaintRows_().rows
+    .filter(function (r) {
+      if (!String(r[10])) return false;
+      return !q || String(r[10]).toLowerCase().indexOf(q) !== -1 || String(r[1]).toLowerCase() === q ||
+        String(r[13]).replace(/\D/g, '').indexOf(q) !== -1;
+    })
+    .slice(-20).reverse()
+    .map(function (r) {
+      return { ref: String(r[10]), unit: String(r[1]), dept: String(r[2]), desc: String(r[3]), client: String(r[8]),
+               phone: String(r[13]).replace(/\D/g, '') };
+    });
+}
+
+function editUnit(data) {
+  const user = supervisor_(data);
+  const unit = String(data.unit || '').trim();
+  if (!unit) throw new Error('اكتب رقم الوحدة');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const found = complaintRows_();
+    for (let i = 0; i < found.rows.length; i++) {
+      const r = found.rows[i];
+      if (String(r[10]) === String(data.ref)) {
+        if (String(r[11]) === '') found.sheet.getRange(i + 2, 12).setValue(r[1]);
+        found.sheet.getRange(i + 2, 2).setValue(unit);
+        found.sheet.getRange(i + 2, 13).setValue(user.name);
+        return { ok: true };
+      }
+    }
+    throw new Error('الشكوى مش موجودة');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- واجهة API للصفحة الخارجية ---------- */
+
+function doPost(e) {
+  let out;
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const a = req.action;
+    const d = req.data || {};
+    let result;
+    if (a === 'checkId') result = checkId(d.id);
+    else if (a === 'login') result = login(d.id, d.pw);
+    else if (a === 'setPassword') result = setPassword(d.id, d.pw, d.pw2);
+    else if (a === 'saveViolation') result = saveViolation(d);
+    else if (a === 'verifyMessage') result = verifyMessage(d);
+    else if (a === 'listRecent') result = listRecent(d);
+    else if (a === 'editUnit') result = editUnit(d);
+    else throw new Error('طلب غير معروف');
+    out = { ok: true, data: result };
+  } catch (err) {
+    out = { ok: false, error: String(err && err.message ? err.message : err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out))
+    .setMimeType(ContentService.MimeType.JSON);
+}

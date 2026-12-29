@@ -216,10 +216,6 @@ function copyText_(text, btn) {
   else old();
 }
 
-function markSent(ref, sent) {
-  return api('markSent', { id: user.id, token: user.token, ref: ref, sent: sent });
-}
-
 function openMine() {
   showScreen('mine');
   const list = document.getElementById('myList');
@@ -244,23 +240,7 @@ function openMine() {
         copy.type = 'button';
         copy.textContent = 'نسخ الرسالة';
         copy.onclick = function () { copyText_(message_(it), copy); };
-        const state = document.createElement('button');
-        state.type = 'button';
-        let sent = it.sent;
-        const paint = function () {
-          state.textContent = sent ? '✅ تم الإرسال (اضغط للإلغاء)' : '⬜ لم يتم الإرسال (اضغط لو اتبعتت)';
-          state.style.background = sent ? '#15803d' : '#6b7280';
-        };
-        const save = function (value) {
-          state.disabled = true;
-          markSent(it.ref, value)
-            .then(function () { sent = value; state.disabled = false; paint(); })
-            .catch(function (err) { state.disabled = false; setText('myMsg', err.message); });
-        };
-        state.onclick = function () { save(!sent); };
-        send.addEventListener('click', function () { save(true); });
-        paint();
-        card.append(info, send, copy, state);
+        card.append(info, send, copy);
         list.appendChild(card);
       });
     })
@@ -323,7 +303,6 @@ function addCard(it) {
     send.textContent = '📤 إرسال بالوحدة الجديدة (' + it.unit + ')';
     send.href = 'https://wa.me/?text=' + encodeURIComponent(
       'الوحدة: ' + it.unit + '\nالشكوى: ' + it.desc + '\nبواسطة: ' + it.name + '\nالرقم المرجعي: ' + it.ref);
-    send.addEventListener('click', function () { markSent(it.ref, true).catch(function () {}); });
     card.appendChild(send);
   }
   document.getElementById('mList').appendChild(card);
@@ -514,7 +493,6 @@ function submitForm() {
                    'الشكوى: ' + desc + '\n' +
                    'بواسطة: ' + user.name + '\n' +
                    'الرقم المرجعي: ' + res.ref;
-      document.getElementById('wa').onclick = function () { markSent(res.ref, true).catch(function () {}); };
       document.getElementById('wa').href = 'https://wa.me/?text=' + encodeURIComponent(text);
       document.getElementById('msgBox').value = text;
       showScreen('done');
